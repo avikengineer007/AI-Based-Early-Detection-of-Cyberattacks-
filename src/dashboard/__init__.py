@@ -1,0 +1,1 @@
+"""SOC Dashboard web application."""

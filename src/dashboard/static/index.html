@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Early Cyberattack Detection — SOC Dashboard</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; }
+    h1 { margin: 0 0 8px; font-size: 1.5rem; color: #38bdf8; }
+    .subtitle { color: #94a3b8; margin-bottom: 24px; font-size: 0.9rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 16px; }
+    .metric-val { font-size: 1.6rem; font-weight: 700; color: #f8fafc; }
+    .metric-lbl { font-size: 0.8rem; color: #94a3b8; text-transform: uppercase; }
+    .alert-card { background: #1e293b; border-left: 4px solid #ef4444; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    .sev-high { border-left-color: #f97316; }
+    .sev-medium { border-left-color: #eab308; }
+    .sev-low { border-left-color: #38bdf8; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 600; background: #334155; margin-right: 6px; }
+    .timeline { margin-top: 12px; padding-left: 16px; border-left: 2px solid #475569; font-size: 0.85rem; }
+    .timeline-item { margin-bottom: 8px; }
+    button { background: #334155; color: #e2e8f0; border: 1px solid #475569; padding: 6px 12px; border-radius: 4px; cursor: pointer; margin-right: 8px; font-size: 0.8rem; }
+    button:hover { background: #475569; }
+    .feedback-tag { color: #4ade80; font-size: 0.85rem; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>AI Early Cyberattack Detection — SOC Dashboard</h1>
+  <div class="subtitle">Detection-Only Mode (Blocking requires analyst approval) | MITRE ATT&amp;CK Early-Stage Correlation</div>
+
+  <div class="grid" id="metrics-grid"></div>
+  <h2 style="font-size:1.1rem; margin-bottom:12px;">Host Risk Assessments &amp; Attack-Chain Timeline</h2>
+  <div id="assessments"></div>
+
+  <script>
+    async function loadData() {
+      const [mRes, aRes] = await Promise.all([fetch('/api/metrics'), fetch('/api/assessments')]);
+      const metrics = await mRes.json();
+      const assessments = await aRes.json();
+
+      const mGrid = document.getElementById('metrics-grid');
+      const hybrid = metrics.hybrid || {};
+      mGrid.innerHTML = `
+        <div class="card"><div class="metric-lbl">Hybrid Precision</div><div class="metric-val">${hybrid.precision ?? 'N/A'}</div></div>
+        <div class="card"><div class="metric-lbl">Hybrid Recall</div><div class="metric-val">${hybrid.recall ?? 'N/A'}</div></div>
+        <div class="card"><div class="metric-lbl">False Alerts / Day</div><div class="metric-val">${hybrid.false_alerts_per_day ?? 'N/A'}</div></div>
+        <div class="card"><div class="metric-lbl">Detection Delay</div><div class="metric-val">${hybrid.detection_delay_sec != null ? hybrid.detection_delay_sec + 's' : 'N/A'}</div></div>
+      `;
+
+      const container = document.getElementById('assessments');
+      if (!assessments.length) {
+        container.innerHTML = '<div class="card">No active host alerts.</div>';
+        return;
+      }
+      container.innerHTML = assessments.map(a => `
+        <div class="alert-card sev-${a.severity}">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong>Host: ${a.host_ip}</strong>
+            <span class="badge">Risk Score: ${a.risk_score}/100 (${a.severity.toUpperCase()})</span>
+          </div>
+          <p style="margin:8px 0; font-size:0.9rem;"><strong>Reason:</strong> ${a.primary_reason}</p>
+          <div>${a.mitre_tactics.map(t => `<span class="badge">${t}</span>`).join('')}</div>
+          <div class="timeline">
+            ${a.signals.map(s => `<div class="timeline-item"><code>${s.timestamp}</code> [${s.detector.toUpperCase()}] <strong>${s.stage}</strong>: ${s.reason}</div>`).join('')}
+          </div>
+          <div style="margin-top:12px;">
+            ${a.analyst_feedback
+              ? `<span class="feedback-tag">Analyst Feedback: ${a.analyst_feedback}</span>`
+              : `<button onclick="sendFeedback('${a.host_ip}', 'true_positive')">True Positive</button>
+                 <button onclick="sendFeedback('${a.host_ip}', 'false_positive')">False Positive</button>
+                 <button onclick="sendFeedback('${a.host_ip}', 'benign_expected')">Benign Expected</button>`}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function sendFeedback(host_ip, feedback) {
+      await fetch('/api/feedback', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({host_ip, feedback})
+      });
+      loadData();
+    }
+
+    loadData();
+  </script>
+</body>
+</html>

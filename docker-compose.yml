@@ -1,0 +1,43 @@
+services:
+  # Isolated internal network - no internet or host LAN routing
+  sensor:
+    image: python:3.12-slim
+    container_name: cyber-lab-sensor
+    networks:
+      - isolated_lab
+    volumes:
+      - ./data:/app/data
+    command: ["sh", "-c", "echo 'Sensor node ready (Zeek/Suricata/Host log mount at /app/data)' && tail -f /dev/null"]
+
+  victim:
+    image: python:3.12-slim
+    container_name: cyber-lab-victim
+    networks:
+      - isolated_lab
+    command: ["sh", "-c", "python -m http.server 8080"]
+
+  attacker:
+    image: python:3.12-slim
+    container_name: cyber-lab-attacker
+    networks:
+      - isolated_lab
+    depends_on:
+      - victim
+    command: ["sh", "-c", "echo 'Isolated attacker node ready' && tail -f /dev/null"]
+
+  detector-dashboard:
+    build: .
+    container_name: cyber-lab-dashboard
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks:
+      - isolated_lab
+    volumes:
+      - ./data:/app/data
+    environment:
+      - DETECTION_MODE=detect_only
+
+networks:
+  isolated_lab:
+    driver: bridge
+    internal: true
